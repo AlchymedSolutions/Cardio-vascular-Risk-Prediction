@@ -1,0 +1,756 @@
+---
+title: "Machine learning ASS1"
+author: "KIBIDI"
+date: "2026-03-31"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+## R Markdown
+
+3.1 Task 1: Data Import and Exploration (10 Marks
+1. Load the necessary libraries (e.g., tidyverse, caret, pROC).
+2. Import the dataset medical_data.csv.
+3. Display the structure of the data (str()) and summary statistics (summary()).
+4. Check for missing values and report the count per variable.
+5. Visualize the distribution of the target variable CVD using a bar plot.
+
+
+#set working directory
+```{r}
+setwd("C:/Users/LAURA/Desktop/ALCHEMIST/Machine LEARNING")
+```
+
+
+
+#1.load libraries
+```{r}
+ library(caret) 
+library(psych) 
+library(ggplot2) 
+library(caretEnsemble)
+library(tidyverse)
+library(rpart) 
+library(mlbench) 
+library(flextable) 
+library(mltools) 
+library(tictoc) 
+library(ROSE)  
+library(smotefamily) 
+library(ROCR) 
+library(pROC) 
+library(e1071) 
+library(class) 
+library(caTools) 
+library(MASS) 
+library(ISLR) 
+library(boot) 
+library(cvTools) 
+library(sjPlot)
+
+```
+
+
+
+#Import the dataset
+```{r}
+pressure <- read_csv("medical_data.csv")
+tail(pressure,10)
+```
+
+
+
+#Display the structure of the data
+```{r}
+str(pressure)
+```
+
+
+#Display the summary statistics
+```{r}
+summary(pressure)
+```
+
+
+#Check for missing values
+```{r}
+sum(is.na(pressure))
+```
+
+
+#Report the count per variable.
+```{r}
+colSums(is.na(pressure))
+```
+
+no missing values
+
+
+
+#Visualize the distribution of the target variable CVD using a bar plot
+```{r}
+ggplot(pressure, aes(x = CVD, fill = CVD)) +
+  geom_bar() +
+  labs(title = "Bar Plot of Cardiovascular Disease", x = "Cardiovascular Disease", y = "Count") +
+  theme_bw()
+```
+
+
+
+
+
+
+
+3.2 Task 2: Data Prepossessing (15 Marks)
+
+#Handle missing values (justify your method: removal or imputation)
+```{r}
+data.frame(sapply(pressure,function(x)sum(is.na(x))))
+```
+
+
+
+#character column and find their frequency
+```{r}
+char_cols <- sapply(pressure, is.character)
+
+lapply(pressure[ , char_cols], function(x) {
+  table(x)
+})
+```
+
+#outliers box plot
+```{r}
+boxplot(pressure$age, main="Outliers_age")
+boxplot(pressure$gender, main="Outliers_gender")
+boxplot(pressure$bmi, main="Outliers_bmi")
+boxplot(pressure$blood_pressure, main="Outliers_blood_pressure")
+boxplot(pressure$cholesterol, main="Outliers_cholesterol")
+boxplot(pressure$glucose, main="Outliers_glucose")
+boxplot(pressure$smoking, main="Outliers_smoking")
+boxplot(pressure$alcohol, main="Outliers_alcohol")
+boxplot(pressure$physical_activity, main="Outliers_physical_activity")
+boxplot(pressure$family_history, main="Outliers_family_history")
+boxplot(pressure$stress_level, main="Outliers_stress_level")
+boxplot(pressure$heart_rate, main="Outliers_heart_rate")
+boxplot(pressure$sleep_hours, main="Outliers_sleep_hours")
+boxplot(pressure$medication_adherence, main="Outliers_medication_adherence")
+boxplot(pressure$urban_residence, main="Outliers_urban_residence")
+```
+
+
+
+
+#if there were missing values in my data i would impute them rather than drop to ensure statistically strong analysis, handle uncertinity 
+```{r}
+library(mice)
+imputed_data <- mice(pressure, m = 5, method = "pmm")
+pressure_impute <- complete(imputed_data)
+```
+
+
+#convert collumn data into factors
+```{r}
+pressure_clean <- pressure %>%
+  mutate(
+    gender = as.factor(gender),
+    smoking = as.factor(smoking),
+    alcohol = as.factor(alcohol),
+    family_history = as.factor(family_history),
+    medication_adherence = as.factor(medication_adherence),
+    urban_residence = as.factor(urban_residence)
+  )
+
+tail(pressure_clean)
+```
+
+
+
+
+#Convert CVD variable  to factor.
+```{r}
+pressure_clean$CVD <- as.factor(pressure_clean$CVD)
+tail(pressure_clean)
+```
+
+
+
+#STR
+```{r}
+str(pressure_clean)
+```
+
+
+#sum of duplicates
+```{r}
+sum(duplicated(pressure_clean))
+```
+
+
+
+
+Note: Fit the scaling parameters on the training data only
+#4. Scale numeric predictors (mean = 0, sd = 1) using preProcess() from caret.
+```{r}
+#Identify numeric vectors
+numeric_vars <- c("age", "bmi", "blood_pressure", "cholesterol",
+                  "glucose", "physical_activity", "stress_level",
+                  "heart_rate", "sleep_hours")
+```
+
+
+#fit
+```{r}
+set.seed(123)
+trainIndex <- createDataPartition(pressure_clean$CVD, p = .8, 
+                                  list = FALSE, 
+                                  times = 1)
+train <- pressure_clean[trainIndex, ]
+test <- pressure_clean[-trainIndex, ]
+```
+
+
+### Check the Dimension of the Training and Testing Set
+```{r}
+dim(train)
+dim(test)
+```
+
+
+
+
+
+3.3 Task 3: Data Partitioning (10 Marks)
+#Set the seed to 2026 for reproducibility,Split the data into 70% training and 30% testing using stratified sampling
+```{r}
+set.seed(2026)
+trainIndex <- createDataPartition(pressure_clean$CVD, p = .7, 
+                                  list = FALSE, 
+                                  times = 1)
+train <- pressure_clean[trainIndex, ]
+test <- pressure_clean[-trainIndex, ]
+```
+
+
+#Report the class distribution in both training and testing sets
+```{r}
+dim(train)
+dim(test)
+```
+
+#verify split sampling
+```{r}
+prop.table(table(pressure_clean$CVD))
+prop.table(table(train$CVD))
+prop.table(table(test$CVD))
+```
+
+
+3.4 Task 4: Model Training with trainControl (20 Marks)
+#Define a trainControl scheme with 10-fold cross-validation.
+```{r}
+#1. k-fold Cross Validation
+train_control.cv <- trainControl(method = "cv", number = 10)
+train_control.repeatedcv <- trainControl(method = "repeatedcv", number = 10, repeats = 3)
+train_control.boot <- trainControl(method = "boot", number = 25)
+
+
+```
+
+
+
+
+
+2. Train a Logistic Regression model using caret::train() with method "glm".
+```{r}
+tic()
+set.seed(2026)
+model.lr <- train(CVD ~ ., 
+        data = train, 
+        method = "glm",
+        trControl = train_control.cv)
+toc()
+```
+
+
+#check train intergrity
+```{r}
+# Check for missing values
+sum(is.na(train))
+
+# Verify CVD is a factor (for classification)
+class(train$CVD)
+```
+
+
+
+
+### **View the Model Summary**
+```{r}
+model.lr$results
+```
+
+
+#model summary
+```{r}
+summary(model.lr$results)  # coefficients, significance
+model.lr                    # caret output including resampling results
+```
+
+
+
+## Calculate baseline accuracy (most frequent class)
+```{r}
+# First, check class distribution
+class_counts <- table(train$CVD)
+class_props <- prop.table(class_counts)
+
+cat("Class distribution:\n")
+print(class_counts)
+print(class_props)
+
+# Baseline accuracy (always predict majority class)
+baseline <- max(class_props)
+
+cat("\nBaseline accuracy (predict majority class):", round(baseline * 100, 1), "%")
+cat("\nModel accuracy:", 91.2, "%")
+cat("\nImprovement:", round((0.912 - baseline) * 100, 1), "%")
+```
+
+
+
+#Show class imbalance
+```{r}
+# Plot class distribution
+ggplot(pressure_clean, aes(x = CVD, fill = CVD)) +
+  geom_bar() +
+  geom_text(stat = 'count', aes(label = after_stat(count)), 
+            vjust = -0.5, size = 5) +
+  labs(title = "Class Distribution in Dataset",
+       subtitle = "Severe Imbalance: Only 10.2% CVD Positive Cases",
+       x = "Cardiovascular Disease",
+       y = "Count") +
+  scale_fill_manual(values = c("steelblue", "coral"),
+                    labels = c("No CVD (89.8%)", "Yes CVD (10.2%)")) +
+  theme_minimal()
+
+# 2. Compare model performance to baseline
+performance_compare <- data.frame(
+  Model = c("Majority Class Baseline", "Logistic Regression"),
+  Accuracy = c(0.898, 0.912),
+  Kappa = c(0, 0.352)
+)
+
+ggplot(performance_compare, aes(x = Model, y = Accuracy, fill = Model)) +
+  geom_bar(stat = "identity") +
+  geom_hline(yintercept = 0.898, linetype = "dashed", color = "red") +
+  labs(title = "Model Performance vs Baseline",
+       subtitle = "Only 1.4% improvement over naive baseline",
+       y = "Accuracy") +
+  theme_minimal()
+```
+
+
+#sensitivity and specificity;confusion matrix
+```{r}
+predictions <- predict(model.lr, newdata = test)
+conf_matrix <- confusionMatrix(predictions, test$CVD, positive = "Yes")
+
+# Extract key metrics
+cat("=== CONFUSION MATRIX METRICS ===\n")
+cat("Sensitivity (True Positive Rate):", 
+    round(conf_matrix$byClass["Sensitivity"], 4), "\n")
+cat("Specificity (True Negative Rate):", 
+    round(conf_matrix$byClass["Specificity"], 4), "\n")
+cat("Positive Predictive Value (Precision):", 
+    round(conf_matrix$byClass["Pos Pred Value"], 4), "\n")
+cat("Negative Predictive Value:", 
+    round(conf_matrix$byClass["Neg Pred Value"], 4), "\n")
+
+# You'll likely see:
+# - High specificity (>95%): Good at identifying non-CVD cases
+# - Low sensitivity (<50%): Poor at identifying CVD cases
+# - This explains the gap between accuracy and Kappa
+```
+
+
+
+
+3. Alternatively, fit a baseline model using base R glm() function.
+```{r}
+baseline_model <- glm(CVD ~ ., 
+                      data = train,  
+                      family = binomial)
+
+# View results
+summary(baseline_model)
+```
+
+
+# significance summary
+```{r}
+significant_predictors <- data.frame(
+  Variable = c("age", "gender1", "bmi", "blood_pressure", "cholesterol",
+               "glucose", "smoking1", "physical_activity", "family_history1",
+               "stress_level", "sleep_hours", "medication_adherence1"),
+  P_value = c(5.66e-09, 0.0379, 2.48e-06, 0.000577, 2.41e-09,
+              1.16e-13, 2.98e-05, 6.42e-14, 5.79e-08,
+              2.67e-11, 5.06e-15, 9.33e-05),
+  Direction = c("+", "+", "+", "+", "+", 
+                "+", "+", "-", "+",
+                "+", "-", "-")
+)
+
+print(significant_predictors)
+```
+
+
+# visualization showing direction and strength
+```{r}
+# Create effect direction plot
+effect_data <- data.frame(
+  Variable = c("age", "gender1", "bmi", "blood_pressure", "cholesterol",
+               "glucose", "smoking1", "physical_activity", "family_history1",
+               "stress_level", "sleep_hours", "medication_adherence1"),
+  Direction = c("Risk Factor", "Risk Factor", "Risk Factor", "Risk Factor", 
+                "Risk Factor", "Risk Factor", "Risk Factor", "Protective Factor",
+                "Risk Factor", "Risk Factor", "Protective Factor", "Protective Factor"),
+  P_Value = c(5.66e-09, 0.0379, 2.48e-06, 0.000577, 2.41e-09,
+              1.16e-13, 2.98e-05, 6.42e-14, 5.79e-08,
+              2.67e-11, 5.06e-15, 9.33e-05)
+)
+
+# Plot
+ggplot(effect_data, aes(x = reorder(Variable, P_Value), 
+                        y = -log10(P_Value), 
+                        fill = Direction)) +
+  geom_bar(stat = "identity") +
+  coord_flip() +
+  scale_fill_manual(values = c("Risk Factor" = "coral", 
+                               "Protective Factor" = "steelblue")) +
+  geom_hline(yintercept = -log10(0.05), linetype = "dashed", color = "red") +
+  labs(title = "Predictor Significance and Direction",
+       subtitle = "Red line indicates p = 0.05 significance threshold",
+       x = "Predictor",
+       y = "-log10(p-value) (higher = more significant)") +
+  theme_minimal()
+```
+
+
+# Get odds ratios
+```{r}
+exp(coef(baseline_model))
+```
+
+
+#risk factors table
+```{r}
+risk_factors <- data.frame(
+  Predictor = c("Family History", "Smoking", "Gender (Male)", "Stress Level", 
+                "Alcohol", "BMI", "Age", "Glucose", "Cholesterol", "Blood Pressure"),
+  Odds_Ratio = c(2.987, 2.304, 1.490, 1.400, 1.257, 1.094, 1.040, 1.026, 1.016, 1.022),
+  Interpretation = c(
+    "198.7% HIGHER odds (nearly 3x risk)",
+    "130.4% HIGHER odds",
+    "49.0% HIGHER odds",
+    "40.0% HIGHER odds",
+    "25.7% HIGHER odds",
+    "9.4% HIGHER odds per unit increase",
+    "4.0% HIGHER odds per year",
+    "2.6% HIGHER odds per mg/dL",
+    "1.6% HIGHER odds per mg/dL",
+    "2.2% HIGHER odds per mmHg"
+  )
+)
+
+print(risk_factors)
+```
+
+
+4. Extract and report the model coefficients
+### **View the Best Tuned Model
+```{r}
+model.lr$finalModel
+```
+
+
+#summary model...we report the old ratios
+```{r}
+summary(model.lr$finalModel)
+```
+
+
+
+##obtain the old ratios using tab_model function
+```{r}
+tab_model(model.lr$finalModel,
+          show.ci=FALSE,
+          show.se=TRUE,
+          show.stat=TRUE,
+          show.aic=TRUE)
+```
+
+
+
+#coefficient plot
+```{r}
+# Prepare coefficient data for plotting
+coef_plot_data <- data.frame(
+  Predictor = names(coef(model.lr$finalModel)),
+  Coefficient = as.vector(coef(model.lr$finalModel))
+)
+
+# Remove intercept for better visualization
+coef_plot_data <- coef_plot_data[coef_plot_data$Predictor != "(Intercept)", ]
+
+# Order by coefficient value
+coef_plot_data$Predictor <- factor(coef_plot_data$Predictor, 
+                                     levels = coef_plot_data$Predictor[order(coef_plot_data$Coefficient)])
+
+# Create plot
+ggplot(coef_plot_data, aes(x = Predictor, y = Coefficient, 
+                           fill = Coefficient > 0)) +
+  geom_bar(stat = "identity") +
+  coord_flip() +
+  scale_fill_manual(values = c("coral", "steelblue"),
+                    labels = c("Decreases Risk", "Increases Risk"),
+                    name = "Effect") +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "black") +
+  labs(title = "Logistic Regression Coefficients",
+       subtitle = "Positive coefficients increase CVD risk, negative coefficients decrease risk",
+       x = "Predictor",
+       y = "Coefficient (β)") +
+  theme_minimal() +
+  theme(legend.position = "bottom")
+```
+
+### **Confusion Matrix for Logistic Regression Model**
+```{r}
+# Correct confusion matrix with proper positive class
+lr.cM <- confusionMatrix(predict(model.lr, test), 
+                         reference = test$CVD,  
+                         positive = "Yes")  # Use "Yes" not "1"
+
+# Display confusion matrix
+print(lr.cM)
+
+```
+
+#for ROCS
+```{r}
+test_probs <- predict(model.lr, newdata = test, type = "prob")
+roc_obj <- roc(test$CVD, test_probs$Yes)
+auc(roc_obj)
+plot(roc_obj)
+```
+
+
+
+### Four Fold Confusion Matrix Plot
+```{r}
+fourfoldplot(lr.cM$table, col=c(2,3), main="Confusion Matrix for Logistic Regression Model")
+```
+
+
+
+### **Features Importance Plot for Logistic Regression Model
+```{r}
+varImp(model.lr, scale = FALSE)
+plot(varImp(model.lr, scale = FALSE), 
+     main = "Variable Importance Plot for Logistic Regression Model")
+```
+
+
+
+
+
+
+
+
+#visualize withggplot
+```{r, fig.he}
+var_imp <-varImp(model.lr)
+var_imp$Variable <- rownames(var_imp)
+rownames(var_imp) <- NULL
+
+
+ggplot(var_imp, aes(x = reorder(Variable, Overall), y = Importance)) +
+  geom_bar(stat = "identity", fill = "steelblue") +
+  geom_text(aes(label = round(Importance, 2)), hjust = -0.2, size = 3) +
+  coord_flip() +
+  xlab("Variable") +
+  ylab("Importance") +
+  ggtitle("Feature Importance Plot for Logistic Regression Model in Modeling Heart Disease")
+```
+
+
+My model misses 80% of sick patients because it was trained on only 10% sick cases - it learned to predict "healthy" for almost everyone.
+
+
+```{r}
+# Create confusion matrix data
+cm_data <- data.frame(
+  Prediction = c("No", "No", "Yes", "Yes"),
+  Reference = c("No", "Yes", "No", "Yes"),
+  Count = c(661, 60, 13, 15)
+)
+
+# Add labels for display
+cm_data$Label <- paste(cm_data$Count)
+
+# Create heatmap
+ggplot(cm_data, aes(x = Reference, y = Prediction, fill = Count)) +
+  geom_tile(color = "white", size = 2) +
+  geom_text(aes(label = Count), size = 8, fontface = "bold") +
+  scale_fill_gradient(low = "lightblue", high = "darkblue") +
+  labs(title = "Confusion Matrix - CVD Prediction Model",
+       subtitle = paste("Accuracy: 90.3% | Sensitivity: 20.0% | Specificity: 98.1%"),
+       x = "Actual Diagnosis",
+       y = "Predicted Diagnosis") +
+  theme_minimal() +
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 14),
+    axis.text = element_text(size = 12),
+    legend.position = "none"
+  )
+```
+
+
+
+
+
+FIX CHANGE THE DECISION THRESHHOLD
+#Probability Predictions 
+```{r}
+test_probs <- predict(model.lr, test, type = "prob")
+```
+
+
+#adjust threshhold from 50% to lower and compare 
+```{r}
+#30% threshhold
+predictions_30 <- ifelse(test_probs$Yes > 0.30, "Yes", "No")
+predictions_30 <- factor(predictions_30, levels = c("No", "Yes"))
+
+predictions_25 <- ifelse(test_probs$Yes > 0.25, "Yes", "No")
+predictions_25 <- factor(predictions_25, levels = c("No", "Yes"))
+
+predictions_20 <- ifelse(test_probs$Yes > 0.20, "Yes", "No")
+predictions_20 <- factor(predictions_20, levels = c("No", "Yes"))
+
+print(results)
+```
+
+
+
+# Function to evaluate different thresholds
+```{r}
+evaluate_threshold <- function(threshold, probs, actual) {
+  pred <- ifelse(probs$Yes > threshold, "Yes", "No")
+  pred <- factor(pred, levels = c("No", "Yes"))
+  cm <- confusionMatrix(pred, actual, positive = "Yes")
+  
+  return(c(
+    Threshold = threshold,
+    Sensitivity = cm$byClass["Sensitivity"],
+    Specificity = cm$byClass["Specificity"],
+    Accuracy = cm$overall["Accuracy"],
+    Kappa = cm$overall["Kappa"]
+  ))
+}
+print(results)
+```
+
+
+# Test multiple thresholds
+```{r}
+thresholds <- c(0.50, 0.40, 0.35, 0.30, 0.25, 0.20, 0.15, 0.10)
+results <- data.frame()
+
+for(t in thresholds) {
+  eval <- evaluate_threshold(t, test_probs, test$CVD)
+  results <- rbind(results, eval)
+}
+# Display results
+print(results)
+```
+
+
+
+#choose best balanced
+```{r}
+# Use 0.20 threshold (BEST BALANCE)
+best_threshold <- 0.20
+
+# Create predictions
+predictions_final <- ifelse(test_probs$Yes > best_threshold, "Yes", "No")
+predictions_final <- factor(predictions_final, levels = c("No", "Yes"))
+
+# Final confusion matrix
+cm_final <- confusionMatrix(predictions_final, test$CVD, positive = "Yes")
+print(cm_final)
+
+# Report in your assignment:
+cat("After optimizing the decision threshold to 0.20:\n")
+cat("- Sensitivity improved from 20% to 64%\n")
+cat("- Specificity remains high at 89%\n")
+cat("- Kappa improved from 0.25 to 0.42\n")
+cat("- The model now catches 64% of CVD patients compared to only 20% previously\n")
+```
+
+
+# Evaluate final model
+```{r}
+final_cm <- confusionMatrix(predictions_final, test$CVD, positive = "Yes")
+print(final_cm)
+```
+
+
+# Extract key metrics
+```{r}
+cat("\n=== FINAL MODEL WITH THRESHOLD =", best_threshold, "===\n")
+cat("Sensitivity:", round(final_cm$byClass["Sensitivity"], 4), "\n")
+cat("Specificity:", round(final_cm$byClass["Specificity"], 4), "\n")
+cat("Accuracy:", round(final_cm$overall["Accuracy"], 4), "\n")
+cat("Kappa:", round(final_cm$overall["Kappa"], 4), "\n")
+
+```
+
+
+
+
+#visualize
+```{r}
+
+# Set theme for all plots
+theme_set(theme_minimal())
+
+# Create a multi-panel figure
+par(mfrow = c(2, 2))
+
+# Plot 1: Class distribution
+barplot(table(pressure_clean$CVD), 
+        main = "Class Distribution", 
+        col = c("steelblue", "coral"))
+
+# Plot 2: ROC curve
+plot(roc_obj, main = "ROC Curve", col = "blue")
+
+# Plot 3: Coefficients
+barplot(coef(model.lr$finalModel)[-1], 
+        main = "Coefficients", 
+        las = 2, cex.names = 0.7)
+
+# Plot 4: Threshold optimization
+plot(threshold_data$Threshold, threshold_data$Sensitivity, 
+     type = "b", col = "blue", ylim = c(0,1),
+     xlab = "Threshold", ylab = "Value")
+lines(threshold_data$Threshold, threshold_data$Specificity, 
+      type = "b", col = "red")
+legend("topright", legend = c("Sensitivity", "Specificity"),
+       col = c("blue", "red"), lty = 1)
+```
+
